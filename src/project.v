@@ -36,6 +36,34 @@ module vedaalexandra_sub_adder4 (
   assign cout = c[4];
 endmodule
 
+// Hex digit to 7-segment decoder for the Tiny Tapeout demo board.
+// seg = {g,f,e,d,c,b,a}, active high (uo_out[0]=a ... uo_out[6]=g, uo_out[7]=dp)
+module vedaalexandra_sub_hex_to_7seg (
+    input  wire [3:0] hex,
+    output reg  [6:0] seg
+);
+  always @(*) begin
+    case (hex)
+      4'h0: seg = 7'b0111111;
+      4'h1: seg = 7'b0000110;
+      4'h2: seg = 7'b1011011;
+      4'h3: seg = 7'b1001111;
+      4'h4: seg = 7'b1100110;
+      4'h5: seg = 7'b1101101;
+      4'h6: seg = 7'b1111101;
+      4'h7: seg = 7'b0000111;
+      4'h8: seg = 7'b1111111;
+      4'h9: seg = 7'b1101111;
+      4'hA: seg = 7'b1110111;
+      4'hB: seg = 7'b1111100;
+      4'hC: seg = 7'b0111001;
+      4'hD: seg = 7'b1011110;
+      4'hE: seg = 7'b1111001;
+      default: seg = 7'b1110001;  // F
+    endcase
+  end
+endmodule
+
 module tt_um_vedaalexandra_parallel_subtractor (
     input  wire [7:0] ui_in,    // Dedicated inputs
     output wire [7:0] uo_out,   // Dedicated outputs
@@ -49,15 +77,27 @@ module tt_um_vedaalexandra_parallel_subtractor (
   wire [3:0] diff;
   wire       cout;
 
-  // A - B = A + ~B + 1 (two's complement). A = ui_in[3:0], B = ui_in[7:4]
-  vedaalexandra_sub_adder4 adder (.a(ui_in[3:0]), .b(~ui_in[7:4]), .cin(1'b1), .sum(diff), .cout(cout));
+  // Parallel subtractor: A - B = A + ~B + 1 (two's complement)
+  // A = ui_in[3:0], B = ui_in[7:4]
+  vedaalexandra_sub_adder4 sub (.a(ui_in[3:0]), .b(~ui_in[7:4]), .cin(1'b1), .sum(diff), .cout(cout));
 
-  // No carry out means A < B, i.e. a borrow (result is negative)
+  // No carry out means A < B (borrow, negative result)
   wire borrow = ~cout;
 
-  assign uo_out  = {3'b000, borrow, diff};
-  assign uio_out = 8'b0;
-  assign uio_oe  = 8'b0;
+  // Magnitude for the display: if negative, negate the two's complement result
+  // (invert the bits and add 1, using the same parallel adder)
+  wire [3:0] magnitude;
+  wire       unused_c;
+  vedaalexandra_sub_adder4 neg (.a(diff ^ {4{borrow}}), .b(4'b0000), .cin(borrow), .sum(magnitude), .cout(unused_c));
 
-  wire _unused = &{ena, clk, rst_n, uio_in, 1'b0};
+  wire [6:0] seg;
+  vedaalexandra_sub_hex_to_7seg dec (.hex(magnitude), .seg(seg));
+
+  // 7-segment display: |A - B| as a hex digit, decimal point = minus sign
+  assign uo_out  = {borrow, seg};
+  // Raw binary result for the RP2350 / logic analyzer: uio[3:0] = A - B (two's complement), uio[4] = borrow
+  assign uio_out = {3'b000, borrow, diff};
+  assign uio_oe  = 8'b00011111;
+
+  wire _unused = &{ena, clk, rst_n, uio_in, unused_c, 1'b0};
 endmodule
